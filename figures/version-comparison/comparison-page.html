@@ -1,0 +1,58 @@
+<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>graph-flow v0.2.10: paper figures compared</title><style>
+:root{--bg:#fff;--fg:#1d1f21;--mut:#5d6369;--line:#d9dcdf}
+@media(prefers-color-scheme:dark){:root{--bg:#17191b;--fg:#e8e9ea;--mut:#a2a8ae;--line:#3a3e42}}
+body{background:var(--bg);color:var(--fg);font:16px/1.5 system-ui,sans-serif;max-width:1240px;margin:0 auto;padding:24px 20px 80px}
+h1{font-size:1.7rem;margin:0 0 .5rem}
+h2{font-size:1.3rem;margin:3rem 0 .5rem;border-top:1px solid var(--line);padding-top:1.5rem}
+h3{font-size:1rem;margin:1.8rem 0 .3rem}
+small,figcaption{color:var(--mut)}
+p,li{max-width:75ch}
+p{margin:.3rem 0 .6rem}
+.figs{display:grid;gap:12px;grid-template-columns:repeat(4,1fr)}
+.n2{grid-template-columns:repeat(2,1fr);max-width:900px}
+.n3{grid-template-columns:repeat(3,1fr)}
+@media(max-width:760px){.figs{grid-template-columns:repeat(2,1fr)}}
+figure{margin:0;min-width:0}
+figure img{width:100%;height:auto;background:#fff;display:block}
+figcaption{font-size:.85rem;margin-top:4px}
+.scroll{overflow-x:auto}
+table{border-collapse:collapse;font-variant-numeric:tabular-nums;font-size:.92rem;margin:.6rem 0}
+th,td{padding:6px 12px;text-align:right;border-bottom:1px solid var(--line)}
+thead th{font-weight:600;vertical-align:bottom}
+th:first-child{text-align:left}
+details{margin:.8rem 0}
+summary{cursor:pointer}
+nav a{margin-right:1.2rem;color:inherit}</style>
+</head>
+<body>
+<h1>graph-flow v0.2.10: paper figures compared</h1>
+<nav><a href="#scores">Scores</a><a href="#shapes">Shape figures</a><a href="#seg">Segmentation figures</a><a href="#sign">Sign bug</a><a href="#notes">Notes</a></nav>
+<ul><li>The shape figures do not change, apart from a one-iteration correction in the elastica plot.</li>
+<li>Segmentation improves on average, because the data term now affects the choice of the best candidate. The mean IoU (Intersection over Union) is now level with GrabCut.</li>
+<li>Some images get worse, among them the motorcycle of the paper.</li>
+<li>v0.2.9 has a bug that ruins a few images with pure black or white areas. v0.2.10 fixes it.</li>
+</ul>
+
+<h2 id="scores">Scores on {{ images }} COCO images</h2>
+<p>IoU (Intersection over Union) is the area shared by the segmentation and the annotation, divided by the area covered by at least one of them. It is 1 for a perfect match and 0 when they do not overlap. It is measured against the COCO annotation that matches best. Better and worse count images whose IoU changes by more than 0.01.</p>
+<div class="scroll"><table><thead><tr><th></th><th>mean IoU</th><th>median IoU</th><th>mean (P+R)/2</th><th>better than previous</th><th>worse than previous</th><th>median elastica reduction</th><th>median inflection reduction</th></tr></thead><tbody>
+{{ score_table }}
+</tbody></table></div>
+<details><summary>IoU of all {{ images }} images, from the largest loss to the largest gain</summary><div class="scroll"><table><thead><tr><th>image</th><th>GrabCut</th><th>published</th><th>previous</th><th>v0.2.9</th><th>v0.2.10</th><th>v0.2.10 − previous</th></tr></thead><tbody>
+{{ image_table }}
+</tbody></table></div></details>
+{{ box_plots }}
+<h2 id="shapes">Shape figures</h2>
+{{ shapes }}
+<h2 id="seg">Segmentation figures</h2>
+<p>"Previous code" is the last commit before v0.2.9, run on the same machine and with the same parameters as the new version. Compare these two to see the effect of the code: the published images also differ in the length weight. v0.2.9 and v0.2.10 give the same result for all the images of this section.</p>
+{{ segmentations }}
+<h2 id="sign">Sign bug</h2>
+<p>The weight of the data term is set automatically as elastica / data value. The data value is a sum of negative log-likelihoods, and it becomes negative when large areas have almost constant color. The weight is then negative and favors bad fits. This happens in 5 of the 211 images. The previous code had the same bug, without effect, because the data term did not affect the choice.</p><p>v0.2.10 uses the absolute value. Image 154947 gets worse with it, since the size of the weight is still unreliable when positive and negative costs cancel.</p>
+{{ sign_bug }}
+<h2 id="notes">Notes</h2>
+<ul><li>Parameters: -i20 -j5 -N3 -R5 -r5 -O4 -g1 -G1 -a0.001, the current values in coco-experiment.sh. Almost all the published results were computed with -a10 instead, so some of them differ from the previous code as well.</li>
+<li>Triangles were computed with a corrected DGtal. DGtal 1.1.0 in the Docker image has a bug in NGon2D that draws rotated polygons wrongly.</li>
+<li>Not recomputed: the Hausdorff distance plot, the one-iteration didactic figure and the Chan-Vese figures, which use v0.3.1-dev.</li>
+</ul>
+</body></html>

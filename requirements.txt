@@ -1,0 +1,7 @@
+jinja2
+matplotlib>=3.6
+numpy
+opencv-python-headless
+pandas
+pycocotools
+scikit-image

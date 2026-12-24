@@ -1,4 +1,17 @@
 #! /bin/bash
+#
+# Run the COCO experiment of the paper and create its report and figures.
+#
+# usage: coco-experiment.sh <coco-folder> <coco-type> [output-folder]
+#
+#   coco-folder    has images/<12-digit id>.jpg and annotations/instances_<coco-type>.json
+#   coco-type      val2017
+#   output-folder  default: output/report
+#
+#   GF_APPS        folder with the programs, default: the ones of dev/docker/build.sh
+#   JOBS           images to compute at the same time
+#
+# Images that are already in the output folder are not computed again.
 
 SCRIPT_PATH="$( cd $(dirname "${BASH_SOURCE[0]}") && pwd )"
 PROJECT_PATH="$( cd "${SCRIPT_PATH}" && cd ../.. && pwd )"
@@ -7,9 +20,28 @@ source "${SCRIPT_PATH}/ids.sh"
 
 COCO_DATA_DIR="${1}"
 COCO_DATA_TYPE="${2}"
-OUTPUT_FOLDER="${SCRIPT_PATH}/report"
+OUTPUT_FOLDER="$(realpath -m "${3:-${SCRIPT_PATH}/output/report}")"
+
+APPS="${GF_APPS:-${PROJECT_PATH}/install/docker/v0.2.10/bin}"
+JOBS="${JOBS:-$(( ($(nproc) + 3) / 4 ))}"
+
+if [ ! -d "${COCO_DATA_DIR}/images" ] || [ ! -x "${APPS}/gf-segmentation" ]
+then
+  sed -n '3,15s/^# \?//p' "${BASH_SOURCE[0]}"
+  exit 1
+fi
 
 CONTOUR_CORRECTION_OUTPUT_DIR="${OUTPUT_FOLDER}/temp"
+
+#Call a function with each image id and the other arguments
+function for_each_image()
+{
+  FUNCTION="${1}"
+  shift
+  export SCRIPT_PATH OUTPUT_FOLDER CONTOUR_CORRECTION_OUTPUT_DIR APPS IT N O g G a R h
+  export -f "${FUNCTION}"
+  echo ${IDS} | tr ' ' '\n' | xargs -P "${JOBS}" -I{} bash -c 'set -e; printf "%s: image id %s\n" "$0" "$1"; "$0" "$@"' "${FUNCTION}" {} "$@"
+}
 
 IT=20
 N=3
@@ -20,7 +52,14 @@ a=0.001
 R=5
 h=1.0
 
+function restore_gc_object(){
+  #The seeds of the paper
+  python3 "${SCRIPT_PATH}/python-scripts/gc-objects.py" restore "${SCRIPT_PATH}/inputs" \
+  "${COCO_DATA_DIR}/images" "${OUTPUT_FOLDER}/interactive-seg" ${IDS} || exit 1
+}
+
 function create_gc_object(){
+  #To draw new seeds
   INTERACTIVE_SEG_APP="${SCRIPT_PATH}/util-apps/interactive-seg.sh"
 
   for ID in ${IDS}
@@ -32,48 +71,47 @@ function create_gc_object(){
   done
 }
 
+function segment()
+{
+  ID="${1}"
+  RADIUS="${2}"
+
+  PADDED_ID="$(printf "%012d" ${ID})"
+  GC_OBJECT="${OUTPUT_FOLDER}/interactive-seg/${PADDED_ID}/gc-object.xml"
+  IMAGE_OUTPUT_DIR="${CONTOUR_CORRECTION_OUTPUT_DIR}/${PADDED_ID}"
+  mkdir -p "${IMAGE_OUTPUT_DIR}"
+
+  if [ ! -f "${IMAGE_OUTPUT_DIR}/noData/mask-seg.png" ]
+  then
+    "${APPS}/gf-segmentation" "${GC_OBJECT}" "${IMAGE_OUTPUT_DIR}/noData" -i${IT} -j5 -N${N} -R${RADIUS} -r${RADIUS} -O${O} -g0 -G0 -a${a}
+  fi
+  if [ ! -f "${IMAGE_OUTPUT_DIR}/withData/mask-seg.png" ]
+  then
+    "${APPS}/gf-segmentation" "${GC_OBJECT}" "${IMAGE_OUTPUT_DIR}/withData" -i${IT} -j5 -N${N} -R${RADIUS} -r${RADIUS} -O${O} -g${g} -G${G} -a${a}
+  fi
+  if [ ! -f "${IMAGE_OUTPUT_DIR}/gc-mask-seg.png" ]
+  then
+    "${APPS}/export-seg-mask" "${GC_OBJECT}" "${IMAGE_OUTPUT_DIR}/gc-mask-seg.png" 5
+  fi
+}
+
 function run_contour_correction()
 {
-  CONTOUR_CORRECTION_APP="${PROJECT_PATH}/ext-projects/cmake-build-release/bin/gf-segmentation"
-  EXPORT_SEG_MASK_APP="${PROJECT_PATH}/install/bin/export-seg-mask"
-
-  GC_OBJECT_DATA_DIR="${OUTPUT_FOLDER}/interactive-seg"
-  mkdir -p "${CONTOUR_CORRECTION_OUTPUT_DIR}"
-
-  for ID in ${IDS}
-  do
-    PADDED_ID="$(printf "%012d" ${ID})"
-    printf "Generating results for image id %s\n" $PADDED_ID
-    ${CONTOUR_CORRECTION_APP} "${GC_OBJECT_DATA_DIR}/${PADDED_ID}/gc-object.xml" "${CONTOUR_CORRECTION_OUTPUT_DIR}/${PADDED_ID}/noData" -i${IT} -j5 -N${N} -R${R} -r${R} -O${O} -g0 -G0 -a${a}
-    ${CONTOUR_CORRECTION_APP} "${GC_OBJECT_DATA_DIR}/${PADDED_ID}/gc-object.xml" "${CONTOUR_CORRECTION_OUTPUT_DIR}/${PADDED_ID}/withData" -i${IT} -j5 -N${N} -R${R} -r${R} -O${O} -g${g} -G${G} -a${a}
-
-    ${EXPORT_SEG_MASK_APP} "${GC_OBJECT_DATA_DIR}/${PADDED_ID}/gc-object.xml" "${CONTOUR_CORRECTION_OUTPUT_DIR}/${PADDED_ID}/gc-mask-seg.png" 5
-  done
+  for_each_image segment ${R}
 }
 
 function extra_contour_correction()
 {
   #To illustrate how the result can be improved by tuning the parameters accordingly
-  GC_OBJECT_DATA_DIR="${OUTPUT_FOLDER}/interactive-seg"
+  cp -rT "${OUTPUT_FOLDER}/interactive-seg/000000044699" "${OUTPUT_FOLDER}/interactive-seg/000000200000"
 
-  cp -r "${GC_OBJECT_DATA_DIR}/000000044699" "${GC_OBJECT_DATA_DIR}/000000200000"
-  CONTOUR_CORRECTION_APP="${PROJECT_PATH}/ext-projects/cmake-build-release/bin/gf-segmentation"
-  EXPORT_SEG_MASK_APP="${PROJECT_PATH}/install/bin/export-seg-mask"
-
-  mkdir -p "${CONTOUR_CORRECTION_OUTPUT_DIR}"
-
-  ID=200000
-  IDS="${IDS} ${ID}"
-  PADDED_ID="$(printf "%012d" ${ID})"
-  printf "Generating results for image id %s\n" $PADDED_ID
-  ${CONTOUR_CORRECTION_APP} "${GC_OBJECT_DATA_DIR}/${PADDED_ID}/gc-object.xml" "${CONTOUR_CORRECTION_OUTPUT_DIR}/${PADDED_ID}/noData" -i${IT} -j5 -N${N} -R3 -r3 -O${O} -g0 -G0 -a${a}
-  ${CONTOUR_CORRECTION_APP} "${GC_OBJECT_DATA_DIR}/${PADDED_ID}/gc-object.xml" "${CONTOUR_CORRECTION_OUTPUT_DIR}/${PADDED_ID}/withData" -i${IT} -j5 -N${N} -R3 -r3 -O${O} -g${g} -G${G} -a${a}
-
-  ${EXPORT_SEG_MASK_APP} "${GC_OBJECT_DATA_DIR}/${PADDED_ID}/gc-object.xml" "${CONTOUR_CORRECTION_OUTPUT_DIR}/${PADDED_ID}/gc-mask-seg.png" 5
+  segment 200000 3
+  IDS="${IDS} 200000"
 }
 
 function compute_metrics()
 {
+  mkdir -p "${OUTPUT_FOLDER}/data"
   INPUT_STR=""
   for ID in ${IDS}
   do
@@ -90,40 +128,48 @@ function compute_metrics()
   ${INPUT_STR}
 }
 
-function correction_report(){
-  CORRECTION_REPORT="${PROJECT_PATH}/install/bin/correction-report"
-  REPORT_FILE="${OUTPUT_FOLDER}/data/correction-report.csv"
+function correction_report_of_image(){
+  ID="${1}"
+  CORRECTION_REPORT="${APPS}/correction-report"
+  IMAGE_DATA_DIR="${OUTPUT_FOLDER}/data/${ID}"
+  mkdir -p "${IMAGE_DATA_DIR}"
 
-  echo "id,inflection-gc,inflection-cc,elastica-gc,elastica-cc,area-similarity" > ${REPORT_FILE}
+  IMAGE_OUTPUT_DIR="${CONTOUR_CORRECTION_OUTPUT_DIR}/$(printf "%012d" ${ID})"
+  #DGtal does not read png
+  GC_MASK_PATH="${IMAGE_OUTPUT_DIR}/gc-mask-seg.pgm"
+  CC_MASK_PATH="${IMAGE_OUTPUT_DIR}/withData/mask-seg.pgm"
+  convert "${GC_MASK_PATH%.pgm}.png" "${GC_MASK_PATH}"
+  convert "${CC_MASK_PATH%.pgm}.png" "${CC_MASK_PATH}"
+
+  VALUES="${ID}"
+  for PROPERTY in inflection elastica
+  do
+    for MASK_PATH in "${GC_MASK_PATH}" "${CC_MASK_PATH}"
+    do
+      VALUES="${VALUES},$("${CORRECTION_REPORT}" -i"${MASK_PATH}" -h${h} -e${R} -p"${PROPERTY}")"
+    done
+  done
+  VALUES="${VALUES},$("${CORRECTION_REPORT}" -i"${GC_MASK_PATH}" -I"${CC_MASK_PATH}" -p"area-diff")"
+  echo "${VALUES}" > "${IMAGE_OUTPUT_DIR}/correction-report.csv"
+
+  #Tangent profile
+  "${CORRECTION_REPORT}" -i"${GC_MASK_PATH}" -h${h} -e${R} -p"tangent" -o"${IMAGE_DATA_DIR}/tangent-profile-gc.txt"
+  "${CORRECTION_REPORT}" -i"${CC_MASK_PATH}" -h${h} -e${R} -p"tangent" -o"${IMAGE_DATA_DIR}/tangent-profile-cc.txt"
+
+  for PROFILE in gc cc
+  do
+    python3 "${SCRIPT_PATH}/python-scripts/plot-tangent-profile.py" "${IMAGE_DATA_DIR}/tangent-profile-${PROFILE}.txt" "${IMAGE_DATA_DIR}/tangent-profile-${PROFILE}.png"
+  done
+}
+
+function correction_report(){
+  for_each_image correction_report_of_image
+
+  REPORT_FILE="${OUTPUT_FOLDER}/data/correction-report.csv"
+  echo "id,inflection-gc,inflection-cc,elastica-gc,elastica-cc,area-similarity" > "${REPORT_FILE}"
   for ID in ${IDS}
   do
-    PADDED_ID="$(printf "%012d" ${ID})"
-    mkdir -p "${OUTPUT_FOLDER}/data/${ID}"
-
-    GC_MASK_PATH="${CONTOUR_CORRECTION_OUTPUT_DIR}/${PADDED_ID}/gc-mask-seg.png"
-    CC_MASK_PATH="${CONTOUR_CORRECTION_OUTPUT_DIR}/${PADDED_ID}/withData/mask-seg.png"
-
-    printf "${ID}," >> ${REPORT_FILE}
-
-    ${CORRECTION_REPORT} -i"${GC_MASK_PATH}" -h${h} -e${R} -p"inflection" >> ${REPORT_FILE}
-    printf "," >> ${REPORT_FILE}
-    ${CORRECTION_REPORT} -i"${CC_MASK_PATH}" -h${h} -e${R} -p"inflection" >> ${REPORT_FILE}
-    printf "," >> ${REPORT_FILE}
-
-    ${CORRECTION_REPORT} -i"${GC_MASK_PATH}" -h${h} -e${R} -p"elastica" >> ${REPORT_FILE}
-    printf "," >> ${REPORT_FILE}
-    ${CORRECTION_REPORT} -i"${CC_MASK_PATH}" -h${h} -e${R} -p"elastica" >> ${REPORT_FILE}
-    printf "," >> ${REPORT_FILE}
-
-    ${CORRECTION_REPORT} -i"${GC_MASK_PATH}" -I${CC_MASK_PATH} -p"area-diff" >> ${REPORT_FILE}
-    printf "\n" >> ${REPORT_FILE}
-
-    #Tangent profile
-    ${CORRECTION_REPORT} -i"${GC_MASK_PATH}" -h${h} -e${R} -p"tangent" -o"${OUTPUT_FOLDER}/data/${ID}/tangent-profile-gc.txt"
-    ${CORRECTION_REPORT} -i"${CC_MASK_PATH}" -h${h} -e${R} -p"tangent" -o"${OUTPUT_FOLDER}/data/${ID}/tangent-profile-cc.txt"
-
-    python3 ${SCRIPT_PATH}/python-scripts/plot-tangent-profile.py "${OUTPUT_FOLDER}/data/${ID}/tangent-profile-gc.txt" "${OUTPUT_FOLDER}/data/${ID}/tangent-profile-gc.png"
-    python3 ${SCRIPT_PATH}/python-scripts/plot-tangent-profile.py "${OUTPUT_FOLDER}/data/${ID}/tangent-profile-cc.txt" "${OUTPUT_FOLDER}/data/${ID}/tangent-profile-cc.png"
+    cat "${CONTOUR_CORRECTION_OUTPUT_DIR}/$(printf "%012d" ${ID})/correction-report.csv" >> "${REPORT_FILE}"
   done
 }
 
@@ -195,8 +241,9 @@ function copy_paper_figures(){
   CUP="${OUTPUT_FOLDER}/data/2592"
   ZEBRA="${OUTPUT_FOLDER}/data/54123"
   TRAIN="${OUTPUT_FOLDER}/data/135902"
+  SCISSORS="${OUTPUT_FOLDER}/data/161008"
 
-  BASE_OUTPUT="${SCRIPT_PATH}/output/coco-experiment"
+  BASE_OUTPUT="$(dirname "${OUTPUT_FOLDER}")/coco-experiment"
 
   SAMPLE_IMAGES="${BASE_OUTPUT}/sample-images"
   mkdir -p ${SAMPLE_IMAGES}
@@ -222,6 +269,7 @@ function copy_paper_figures(){
   cp -rT ${CUP} ${COMPLETION}/cup
   cp -rT ${ZEBRA} ${COMPLETION}/zebra
   cp -rT ${TRAIN} ${COMPLETION}/train
+  cp -rT ${SCISSORS} ${COMPLETION}/scissors
 
   cp ${OUTPUT_FOLDER}/data/box-plot-correction.png ${BASE_OUTPUT}/box-plot-correction.png
   cp ${OUTPUT_FOLDER}/data/box-plot-mixed.png ${BASE_OUTPUT}/box-plot-mixed.png
@@ -233,7 +281,9 @@ function clean(){
 }
 
 
-create_gc_object
+set -eo pipefail
+
+restore_gc_object
 run_contour_correction
 extra_contour_correction
 compute_metrics

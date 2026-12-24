@@ -19,7 +19,7 @@ def plot_metrics(datafilepath,outputfilepath,title):
   data["inflection"] /= data["inflection"][0]
   data["elastica"] /= data["elastica"][0]
 
-  plt.style.use("seaborn-whitegrid")
+  plt.style.use("seaborn-v0_8-whitegrid")
   fig,ax = plt.subplots()
 
   ax.plot( data["iteration"],data["inflection"] )

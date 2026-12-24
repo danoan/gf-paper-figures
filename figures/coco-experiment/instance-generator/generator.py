@@ -7,6 +7,7 @@ from template_render import *
 
 from pycocotools.coco import COCO
 import matplotlib.pyplot as plt
+import numpy as np
 import skimage.io as io
 
 APP_CONTOUR_CORRECTION="set in read  input"
@@ -49,8 +50,9 @@ def main():
         else:
             img = coco.loadImgs([id])[0]
 
-        I = io.imread(img['coco_url'])
+        I = io.imread('{}/images/{}'.format(COCO_DATA_DIR,img['file_name']))
         plt.clf()
+        np.random.seed(0) # colors of the annotations
         plt.imshow(I); plt.axis('off')
         annIds = coco.getAnnIds(imgIds=img['id'],iscrowd=None)
 

@@ -42,7 +42,7 @@ def scatter_plot(data,metric="Precision"):
 
 
 
-plt.style.use("seaborn-whitegrid")
+plt.style.use("seaborn-v0_8-whitegrid")
 
 PRECISION_RECALL_METRICS=sys.argv[1]
 CORRECTION_METRICS=sys.argv[2]
