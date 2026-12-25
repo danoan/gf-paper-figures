@@ -6,32 +6,30 @@
 #
 #   page      folder of the report in the website repository:
 #             content/papers/graph-flow/reports/parameter-tuning
-#   results   folder for all the results, default: output/parameter-tuning
+#   results   folder for all the results, default: output/<version>
 #
-# The parameters are in lab/experiments/seg/coala of graph-flow. The version below is
-# the code of June 2023, when the report was made. Later versions give other
-# segmentations. Build it first:
+# Environment:
+#   JOBS      segmentations to compute at the same time
 #
-#   dev/docker/build.sh e1d0d69
+# The parameters are in lab/experiments/seg/coala of graph-flow. Build the version first:
+#
+#   dev/docker/build.sh v0.2.10
+#
+# The full grid takes several hours. It continues where it stopped if the script runs
+# again. Use another results folder for another version.
 
 set -e
 
 SCRIPT_PATH="$( cd "$(dirname "${BASH_SOURCE[0]}")" && pwd )"
 PROJECT_PATH="$( cd "${SCRIPT_PATH}/../.." && pwd )"
 
-VERSION="e1d0d69"
-APPS="${PROJECT_PATH}/install/docker/${VERSION}/bin"
+VERSION="v0.2.10"
+PROGRAM="${PROJECT_PATH}/install/docker/${VERSION}/bin/gf-segmentation"
 EXPERIMENT="${PROJECT_PATH}/ext-projects/source/docker/${VERSION}/graph-flow/lab/experiments/seg/coala"
 PAGE="$(realpath "${1:?usage: parameter-tuning.sh <page> [results]}")"
-OUTPUT_FOLDER="$(realpath -m "${2:-${SCRIPT_PATH}/output/parameter-tuning}")"
+RESULTS="$(realpath -m "${2:-${SCRIPT_PATH}/output/${VERSION}}")"
+JOBS="${JOBS:-$(( ($(nproc) + 1) / 2 ))}"
 
-mkdir -p "${OUTPUT_FOLDER}"
-python3 "${EXPERIMENT}/instance-generator/generator.py" \
-  "${APPS}/gf-segmentation" "${APPS}/summary-flow" "${EXPERIMENT}" "${OUTPUT_FOLDER}"
-
-mv "${EXPERIMENT}/seeds.png" "${EXPERIMENT}/gc-seg.png" "${OUTPUT_FOLDER}"
-
-# The seeds and the GrabCut segmentation are the same for all the combinations
-find "${OUTPUT_FOLDER}" -mindepth 2 \( -name seeds.png -o -name gc-seg.png \) -delete
-
-python3 "${SCRIPT_PATH}/build-website-report.py" "${OUTPUT_FOLDER}" "${PAGE}"
+mkdir -p "${RESULTS}"
+python3 "${SCRIPT_PATH}/run-grid.py" "${PROGRAM}" "${EXPERIMENT}" "${RESULTS}" "${JOBS}" > "${RESULTS}/log.txt"
+python3 "${SCRIPT_PATH}/build-website-report.py" "${RESULTS}" "${PAGE}"

@@ -44,18 +44,14 @@ Creates the [parameter-tuning report](https://danoan.github.io/content/papers/gr
 of the website, with 3456 combinations of parameters for one image:
 
 ```bash
-dev/docker/build.sh e1d0d69
+dev/docker/build.sh v0.2.10
 figures/parameter-tuning/parameter-tuning.sh \
   <danoan.github.io>/content/papers/graph-flow/reports/parameter-tuning
 ```
 
 Many combinations give the same segmentation, so the page only gets the different
 images, as lossless WebP. All the results are in `figures/parameter-tuning/output`.
-
-This is the code of June 2023, when the report was made. Later versions give other
-segmentations. The report of the website was not made in Docker but with the
-libraries of one computer. In a test of 8 combinations, 4 segmentations were
-identical to the website and the others differed in 1% to 4% of the object.
+The grid takes several hours, and continues where it stopped if the script runs again.
 
 ## Comparison of versions
 
